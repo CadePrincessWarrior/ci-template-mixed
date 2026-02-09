@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python (lint + test)
+    runs-on: ubuntu-latest
+    if: ${{ hashFiles('pyproject.toml', 'requirements.txt', 'requirements-dev.txt', 'setup.cfg', 'setup.py') != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install (pyproject)
+        if: ${{ hashFiles('pyproject.toml') != '' }}
+        run: |
+          python -m pip install --upgrade pip
+          # Prefer editable installs when a project is defined
+          python -m pip install -e .
+          python -m pip install ruff pytest
+
+      - name: Install (requirements)
+        if: ${{ hashFiles('pyproject.toml') == '' && (hashFiles('requirements.txt') != '' || hashFiles('requirements-dev.txt') != '') }}
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+          if [ -f requirements-dev.txt ]; then python -m pip install -r requirements-dev.txt; fi
+          python -m pip install ruff pytest
+
+      - name: Ruff
+        run: |
+          ruff check .
+
+      - name: Pytest
+        run: |
+          pytest -q
+
+  node:
+    name: Node (test + build)
+    runs-on: ubuntu-latest
+    if: ${{ hashFiles('package.json') != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['20']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install
+        run: |
+          npm ci
+
+      - name: Test (if defined)
+        run: |
+          npm test --if-present
+
+      - name: Build (if defined)
+        run: |
+          npm run build --if-present
